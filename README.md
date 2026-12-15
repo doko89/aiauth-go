@@ -99,15 +99,39 @@ Tests use `httptest` and a fake sleep. They make no calls to real servers.
 
 ## Limitations
 
-- **Live verification (2026-12-16):**
-  - `anthropic`: browser login with a pasted code, token storage, and identity fields were confirmed against the real server.
-  - `openai-codex`: browser login was confirmed against the real server. The device-code flow (`LoginDevice`) has not been tested live.
-  - `muse-code`: the device flow reached the key-minting step, which returned `subscription inactive` for an account without an active subscription. A successful Muse login has not been confirmed yet.
-  - Tests in this repo use `httptest` and only prove that the code matches the assumed shapes.
-- **Assumptions still unverified:**
-  - The Muse Code device flow uses form-encoded requests as defined in RFC 8628. The request shape is confirmed only up to the point where the subscription check runs.
-  - The Codex `Originator` defaults to `aiauth-go`. The server accepted this value during the live browser login.
-- **Terms of service (important).** This library signs in with the official client IDs of Claude Code and Codex CLI. Anthropic's terms do not allow using Claude subscription OAuth tokens in third-party applications, so accounts can be restricted and the client IDs can be revoked. Prefer an API key for anything shared or in production.
-- **Terms of service, details.** [`docs/02-anthropic.md`](docs/02-anthropic.md) notes an unverified warning that Claude Code subscription tokens must not be used in third-party applications. Check each provider's terms before use.
-- If several processes share one `FileStore`, a rotated refresh token is picked up from the store after `invalid_grant`, but there is no file lock, so simultaneous refreshes can still race.
-- JWT signatures for Codex are not verified. Claims are used only to label accounts locally.
+### Verification status
+
+Tests use `httptest` and a fake sleep. They show that the code matches the assumed request and response shapes. They do not show that the provider servers accept them. Live results from 2026-12-16:
+
+| Provider | Confirmed live | Not yet confirmed live |
+|---|---|---|
+| `anthropic` | Browser login with a pasted code, token storage, identity fields | Refresh over time, behavior after expiry |
+| `openai-codex` | Browser login | Device code flow (`LoginDevice`), refresh over time |
+| `muse-code` | Device flow up to key minting, which returned `subscription inactive` for an account without a subscription | A successful login end to end |
+
+### Unverified assumptions
+
+- **Muse Code device flow:** form-encoded requests follow RFC 8628. This is confirmed only up to the subscription check.
+- **Anthropic:** endpoints and scopes may change without notice.
+- **Codex `Originator`:** defaults to `aiauth-go`. The server accepted this value during the live browser login.
+
+### Terms of service
+
+This library signs in with the official client IDs of Claude Code and Codex CLI. Anthropic's terms do not allow using Claude subscription OAuth tokens in third-party applications, so accounts can be restricted and the client IDs can be revoked. Subscription logins also use a user's own account inside third-party applications. Check each provider's terms before use. Prefer an API key for anything shared or in production. See [`docs/02-anthropic.md`](docs/02-anthropic.md).
+
+### Storage and concurrency
+
+- `FileStore` is not encrypted. It is JSON with mode `0600` and contains secrets, so do not commit it.
+- Refreshes are serialized per provider inside one process only. There is no file lock, so separate processes sharing one `FileStore` can still refresh at the same time. After `invalid_grant`, a rotated refresh token is picked up from the store, but a simultaneous refresh can still fail.
+- Coordinating several processes must happen outside the library.
+
+### Tokens
+
+- Codex JWT signatures are not verified. Claims are used only to label accounts locally. The server still verifies the token.
+- Muse Code does not support refresh. Its API key is used as the bearer token, and an unusable credential requires logging in again.
+- Tokens from environment variables are not refreshed by the library.
+
+### Scope
+
+- The library uses only the Go standard library and does not use cgo.
+- Only the three providers above are built in. Others can be added (see [`docs/05-limitations.md`](docs/05-limitations.md)).
