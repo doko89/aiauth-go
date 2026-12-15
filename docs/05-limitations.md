@@ -12,11 +12,14 @@ The tests show that the code matches the assumed request and response shapes. Th
 
 ## Verification status
 
-- **Not tested against live servers.** Endpoints, client IDs, and response shapes come from the constants in the source code. No real login has been run.
-- **Assumptions not yet verified:**
-  - The Muse Code device flow uses form-encoded requests as defined in RFC 8628.
-  - The Codex `Originator` defaults to `aiauth-go`. The server may restrict it.
+- **Live results (2026-12-16):**
+  - `anthropic`: browser login with a pasted code works against the real server. Token storage and identity fields were confirmed.
+  - `openai-codex`: browser login works against the real server. The device-code flow (`LoginDevice`) has not been run live.
+  - `muse-code`: the device flow reached key minting, which returned `subscription inactive` for an account without an active subscription. A successful Muse login has not been confirmed.
+- **Assumptions still not fully verified:**
+  - The Muse Code device flow uses form-encoded requests as defined in RFC 8628. This is confirmed only up to the subscription check.
   - Anthropic endpoints and scopes may change without notice.
+  - The Codex device flow, token refresh over time, and the refresh behavior after expiry have not been observed live.
 
 ## Limitations
 

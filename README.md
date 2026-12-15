@@ -99,10 +99,14 @@ Tests use `httptest` and a fake sleep. They make no calls to real servers.
 
 ## Limitations
 
-- **Not yet tested against live servers.** Endpoints, client IDs, and response shapes come from the source code. Tests only prove that the code matches the assumed shapes.
-- **Some assumptions are unverified:**
-  - The Muse Code device flow uses form-encoded requests as defined in RFC 8628. The request shape is not verified.
-  - The Codex `Originator` defaults to `aiauth-go`. The server may restrict this value.
+- **Live verification (2026-12-16):**
+  - `anthropic`: browser login with a pasted code, token storage, and identity fields were confirmed against the real server.
+  - `openai-codex`: browser login was confirmed against the real server. The device-code flow (`LoginDevice`) has not been tested live.
+  - `muse-code`: the device flow reached the key-minting step, which returned `subscription inactive` for an account without an active subscription. A successful Muse login has not been confirmed yet.
+  - Tests in this repo use `httptest` and only prove that the code matches the assumed shapes.
+- **Assumptions still unverified:**
+  - The Muse Code device flow uses form-encoded requests as defined in RFC 8628. The request shape is confirmed only up to the point where the subscription check runs.
+  - The Codex `Originator` defaults to `aiauth-go`. The server accepted this value during the live browser login.
 - **Terms of service (important).** This library signs in with the official client IDs of Claude Code and Codex CLI. Anthropic's terms do not allow using Claude subscription OAuth tokens in third-party applications, so accounts can be restricted and the client IDs can be revoked. Prefer an API key for anything shared or in production.
 - **Terms of service, details.** [`docs/02-anthropic.md`](docs/02-anthropic.md) notes an unverified warning that Claude Code subscription tokens must not be used in third-party applications. Check each provider's terms before use.
 - If several processes share one `FileStore`, a rotated refresh token is picked up from the store after `invalid_grant`, but there is no file lock, so simultaneous refreshes can still race.
