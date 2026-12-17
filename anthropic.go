@@ -12,18 +12,22 @@ import (
 )
 
 const (
-	anthropicClientID         = "9d1c250a-e61b-44d9-88ed-5944d1962f5e" // public OAuth client ID
-	anthropicAuthorizeURL     = "https://claude.ai/oauth/authorize"
-	anthropicTokenURL         = "https://api.anthropic.com/v1/oauth/token"
-	anthropicRefreshURL       = "https://platform.claude.com/v1/oauth/token"
-	anthropicBootstrapURL     = "https://api.anthropic.com/api/claude_cli/bootstrap"
-	anthropicCallbackPort     = 54545
-	anthropicCallbackPath     = "/callback"
-	anthropicLoginScopes      = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
-	anthropicRefreshScopes    = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins"
-	anthropicLongLivedScopes  = "user:inference user:profile"
-	anthropicLongLivedSeconds = 31536000 // one year
-	anthropicBootstrapModel   = "claude-opus-4-8"
+	anthropicClientID     = "9d1c250a-e61b-44d9-88ed-5944d1962f5e" // public OAuth client ID
+	anthropicAuthorizeURL = "https://claude.ai/oauth/authorize"
+	anthropicTokenURL     = "https://api.anthropic.com/v1/oauth/token"
+	anthropicRefreshURL   = "https://platform.claude.com/v1/oauth/token"
+	anthropicBootstrapURL = "https://api.anthropic.com/api/claude_cli/bootstrap"
+	anthropicCallbackPort = 54545
+	anthropicCallbackPath = "/callback"
+	// AnthropicManualRedirectURL is the redirect Claude Code uses on machines
+	// without a reachable localhost: the page shows an authorization code
+	// ("code#state") for the user to paste.
+	AnthropicManualRedirectURL = "https://platform.claude.com/oauth/code/callback"
+	anthropicLoginScopes       = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+	anthropicRefreshScopes     = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins"
+	anthropicLongLivedScopes   = "user:inference user:profile"
+	anthropicLongLivedSeconds  = 31536000 // one year
+	anthropicBootstrapModel    = "claude-opus-4-8"
 )
 
 // Anthropic implements the Claude Pro/Max OAuth login (authorization code + PKCE S256).
@@ -35,6 +39,11 @@ type Anthropic struct {
 	BootstrapURL string
 	// CallbackPort is the loopback port registered for this client (54545 by default).
 	CallbackPort int
+	// ManualRedirectURL, when set, replaces the localhost callback: no listener
+	// is started and the user must paste the code through Handler.ManualInput.
+	// Use AnthropicManualRedirectURL for servers the user's browser cannot
+	// reach on localhost.
+	ManualRedirectURL string
 	// LongLived requests a one-year token with no refresh token. Such a
 	// credential must be replaced by logging in again when it expires.
 	LongLived bool
@@ -80,13 +89,21 @@ func (p *Anthropic) Login(ctx context.Context, h Handler) (*Credential, error) {
 		return nil, err
 	}
 
-	redirect := fmt.Sprintf("http://localhost:%d%s", p.CallbackPort, anthropicCallbackPath)
-	cb, err := listenCallback([]int{p.CallbackPort}, anthropicCallbackPath, state)
-	if err != nil {
+	var cb *callbackServer
+	redirect := p.ManualRedirectURL
+	if redirect != "" {
 		if h.ManualInput == nil {
-			return nil, err
+			return nil, errors.New("anthropic: manual redirect needs Handler.ManualInput")
 		}
-		cb = nil // manual paste only
+	} else {
+		redirect = fmt.Sprintf("http://localhost:%d%s", p.CallbackPort, anthropicCallbackPath)
+		cb, err = listenCallback([]int{p.CallbackPort}, anthropicCallbackPath, state)
+		if err != nil {
+			if h.ManualInput == nil {
+				return nil, err
+			}
+			cb = nil // manual paste only
+		}
 	}
 	defer cb.Close()
 

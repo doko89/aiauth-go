@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -612,5 +613,51 @@ func TestAnthropic_BrowserLoginViaManualInputFillsIdentity(t *testing.T) {
 	}
 	if c.AccessToken != "at" || c.RefreshToken != "rt" || c.AccountID != "acc" || c.Email != "a@b.c" || c.OrgID != "org" {
 		t.Fatalf("credential = %+v", c)
+	}
+}
+
+func TestAnthropic_ManualRedirectSkipsListenerAndUsesPastedCode(t *testing.T) {
+	var gotRedirect, gotCode string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		gotRedirect, _ = body["redirect_uri"].(string)
+		gotCode, _ = body["code"].(string)
+		writeJSON(t, w, 200, map[string]any{
+			"access_token": "at", "refresh_token": "rt", "expires_in": 3600,
+			"account": map[string]any{"uuid": "a", "email_address": "a@b.c"}, "organization": map[string]any{"uuid": "o", "name": "O"}})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	p := NewAnthropic()
+	p.TokenURL = srv.URL + "/token"
+	p.ManualRedirectURL = AnthropicManualRedirectURL
+	var authURL string
+	c, err := p.Login(context.Background(), Handler{
+		OnAuth: func(u, _ string) { authURL = u },
+		ManualInput: func(context.Context) (string, error) {
+			u, _ := url.Parse(authURL)
+			return "pasted#" + u.Query().Get("state"), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(authURL)
+	if u.Query().Get("redirect_uri") != AnthropicManualRedirectURL || gotRedirect != AnthropicManualRedirectURL {
+		t.Fatalf("redirect: authorize=%q token=%q", u.Query().Get("redirect_uri"), gotRedirect)
+	}
+	if gotCode != "pasted" || c.AccessToken != "at" {
+		t.Fatalf("code=%q cred=%+v", gotCode, c)
+	}
+}
+
+func TestAnthropic_ManualRedirectRequiresManualInput(t *testing.T) {
+	p := NewAnthropic()
+	p.ManualRedirectURL = AnthropicManualRedirectURL
+	if _, err := p.Login(context.Background(), Handler{}); err == nil {
+		t.Fatal("expected error without ManualInput")
 	}
 }
